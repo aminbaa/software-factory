@@ -69,8 +69,28 @@ def test_manager_approves(client, submitted_id):
 
 
 def test_finance_rejects(client, submitted_id):
-    r = client.post(f"/expenses/{submitted_id}/reject", headers=as_user("priya"))
+    r = client.post(
+        f"/expenses/{submitted_id}/reject", headers=as_user("priya"), json={"reason": "No receipt"}
+    )
     assert r.json()["status"] == "rejected"
+    assert r.json()["reject_reason"] == "No receipt"
+    r = client.get(f"/expenses/{submitted_id}", headers=as_user("priya"))
+    assert r.json()["reject_reason"] == "No receipt"
+
+
+@pytest.mark.parametrize(
+    "body", [None, {}, {"reason": ""}, {"reason": "  "}, {"reason": "x" * 501}]
+)
+def test_reject_requires_valid_reason(client, submitted_id, body):
+    r = client.post(f"/expenses/{submitted_id}/reject", headers=as_user("priya"), json=body)
+    assert r.status_code == 422
+
+
+def test_reject_reason_max_length_ok(client, submitted_id):
+    r = client.post(
+        f"/expenses/{submitted_id}/reject", headers=as_user("priya"), json={"reason": "x" * 500}
+    )
+    assert r.status_code == 200
 
 
 def test_other_managers_cannot_decide(client, submitted_id):

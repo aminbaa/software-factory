@@ -46,7 +46,7 @@ Send `Authorization: Bearer <token>`. A missing or unknown token gets a 401.
 | `GET /expenses/{id}` | owner, owner's manager, or finance |
 | `POST /expenses/{id}/submit` | owner; draft to submitted |
 | `POST /expenses/{id}/approve` | owner's manager or finance, never the owner |
-| `POST /expenses/{id}/reject` | same as approve |
+| `POST /expenses/{id}/reject` | same as approve; body `{"reason": "..."}` required, 1–500 characters (422 otherwise); returned as `reject_reason` |
 | `POST /expenses/{id}/split` | owner; body `{"user_ids": [...]}`, splits the amount evenly |
 | `GET /expenses/{id}/splits` | same as `GET /expenses/{id}` |
 
