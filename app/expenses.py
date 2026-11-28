@@ -1,7 +1,7 @@
 import sqlite3
 from datetime import UTC, date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.auth import current_user, require_role
@@ -71,17 +71,29 @@ def create_expense(
 
 
 @router.get("")
-def list_expenses(user: dict = Depends(current_user), db: sqlite3.Connection = Depends(get_db)):
+def list_expenses(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    user: dict = Depends(current_user),
+    db: sqlite3.Connection = Depends(get_db),
+):
     if user["role"] == "finance":
-        rows = db.execute("SELECT * FROM expenses ORDER BY id")
+        rows = db.execute(
+            "SELECT * FROM expenses ORDER BY spent_on DESC, id LIMIT ? OFFSET ?",
+            (limit, offset),
+        )
     elif user["role"] == "manager":
         rows = db.execute(
             "SELECT e.* FROM expenses e JOIN users u ON u.id = e.owner_id"
-            " WHERE e.owner_id = ? OR u.manager_id = ? ORDER BY e.id",
-            (user["id"], user["id"]),
+            " WHERE e.owner_id = ? OR u.manager_id = ?"
+            " ORDER BY e.spent_on DESC, e.id LIMIT ? OFFSET ?",
+            (user["id"], user["id"], limit, offset),
         )
     else:
-        rows = db.execute("SELECT * FROM expenses WHERE owner_id = ? ORDER BY id", (user["id"],))
+        rows = db.execute(
+            "SELECT * FROM expenses WHERE owner_id = ? ORDER BY spent_on DESC, id LIMIT ? OFFSET ?",
+            (user["id"], limit, offset),
+        )
     return [dict(r) for r in rows]
 
 
