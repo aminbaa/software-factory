@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS expenses (
     decided_by INTEGER REFERENCES users(id),
     decided_at TEXT,
     category TEXT NOT NULL DEFAULT 'other'
-        CHECK (category IN ('travel', 'meals', 'software', 'office', 'other'))
+        CHECK (category IN ('travel', 'meals', 'software', 'office', 'other')),
+    reject_reason TEXT
 );
 CREATE TABLE IF NOT EXISTS splits (
     expense_id INTEGER NOT NULL REFERENCES expenses(id),
@@ -137,6 +138,8 @@ def init_db(path: str) -> None:
                 "ALTER TABLE expenses ADD COLUMN category TEXT NOT NULL DEFAULT 'other'"
                 " CHECK (category IN ('travel', 'meals', 'software', 'office', 'other'))"
             )
+        if "reject_reason" not in columns:
+            conn.execute("ALTER TABLE expenses ADD COLUMN reject_reason TEXT")
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
             seed(conn)
     conn.close()

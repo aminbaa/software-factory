@@ -104,8 +104,28 @@ def test_manager_approves(client, submitted_id):
 
 
 def test_finance_rejects(client, submitted_id):
-    r = client.post(f"/expenses/{submitted_id}/reject", headers=as_user("priya"))
+    r = client.post(
+        f"/expenses/{submitted_id}/reject", headers=as_user("priya"), json={"reason": "No receipt"}
+    )
     assert r.json()["status"] == "rejected"
+    assert r.json()["reject_reason"] == "No receipt"
+    r = client.get(f"/expenses/{submitted_id}", headers=as_user("priya"))
+    assert r.json()["reject_reason"] == "No receipt"
+
+
+@pytest.mark.parametrize(
+    "body", [None, {}, {"reason": ""}, {"reason": "  "}, {"reason": "x" * 501}]
+)
+def test_reject_requires_valid_reason(client, submitted_id, body):
+    r = client.post(f"/expenses/{submitted_id}/reject", headers=as_user("priya"), json=body)
+    assert r.status_code == 422
+
+
+def test_reject_reason_max_length_ok(client, submitted_id):
+    r = client.post(
+        f"/expenses/{submitted_id}/reject", headers=as_user("priya"), json={"reason": "x" * 500}
+    )
+    assert r.status_code == 200
 
 
 def test_other_managers_cannot_decide(client, submitted_id):
@@ -138,9 +158,11 @@ def test_nobody_decides_own_expense(client):
     ],
 )
 def test_deciding_twice_is_409_and_unchanged(client, submitted_id, first, second, state):
-    r1 = client.post(f"/expenses/{submitted_id}/{first}", headers=as_user("marcus"))
+    body = {"reason": "no"} if first == "reject" else None
+    r1 = client.post(f"/expenses/{submitted_id}/{first}", json=body, headers=as_user("marcus"))
     assert r1.status_code == 200
-    r2 = client.post(f"/expenses/{submitted_id}/{second}", headers=as_user("priya"))
+    body = {"reason": "no"} if second == "reject" else None
+    r2 = client.post(f"/expenses/{submitted_id}/{second}", json=body, headers=as_user("priya"))
     assert r2.status_code == 409
     assert r2.json()["detail"] == f"Expense already {state}"
     after = client.get(f"/expenses/{submitted_id}", headers=as_user("marcus")).json()
