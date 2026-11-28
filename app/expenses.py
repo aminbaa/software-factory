@@ -111,8 +111,11 @@ def decide(db: sqlite3.Connection, user: dict, expense_id: int, new_status: str)
         raise HTTPException(403, "You cannot decide your own expense")
     if user["role"] != "finance" and manager_of(db, expense["owner_id"]) != user["id"]:
         raise HTTPException(403, "Only the owner's manager or finance can decide")
-    if new_status not in NEXT_STATUSES[expense["status"]]:
-        raise HTTPException(409, f"Cannot move an expense from {expense['status']} to {new_status}")
+    status = expense["status"]
+    if status in ("approved", "rejected"):
+        raise HTTPException(409, f"Expense already {status}")
+    if new_status not in NEXT_STATUSES.get(status, set()):
+        raise HTTPException(409, f"Cannot move an expense from {status} to {new_status}")
     db.execute(
         "UPDATE expenses SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?",
         (new_status, user["id"], datetime.now(UTC).isoformat(timespec="seconds"), expense_id),
