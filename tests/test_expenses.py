@@ -128,6 +128,27 @@ def test_nobody_decides_own_expense(client):
     assert r.status_code == 403
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "state"),
+    [
+        ("approve", "approve", "approved"),
+        ("reject", "reject", "rejected"),
+        ("reject", "approve", "rejected"),
+        ("approve", "reject", "approved"),
+    ],
+)
+def test_deciding_twice_is_409_and_unchanged(client, submitted_id, first, second, state):
+    r1 = client.post(f"/expenses/{submitted_id}/{first}", headers=as_user("marcus"))
+    assert r1.status_code == 200
+    r2 = client.post(f"/expenses/{submitted_id}/{second}", headers=as_user("priya"))
+    assert r2.status_code == 409
+    assert r2.json()["detail"] == f"Expense already {state}"
+    after = client.get(f"/expenses/{submitted_id}", headers=as_user("marcus")).json()
+    assert after["status"] == state
+    assert after["decided_by"] == r1.json()["decided_by"]
+    assert after["decided_at"] == r1.json()["decided_at"]
+
+
 def test_approving_a_draft_is_409(client, draft_id):
     assert (
         client.post(f"/expenses/{draft_id}/approve", headers=as_user("marcus")).status_code == 409
