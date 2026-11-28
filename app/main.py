@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app import expenses, splits, users
+from app import expenses, exports, reimbursements, splits, users
 from app.db import init_db
 
 
@@ -18,6 +18,8 @@ def create_app(db_path: str) -> FastAPI:
     api.include_router(users.router)
     api.include_router(expenses.router)
     api.include_router(splits.router)
+    api.include_router(exports.router)
+    api.include_router(reimbursements.router)
 
     @api.get("/health")
     def health():

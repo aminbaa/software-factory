@@ -1,8 +1,9 @@
 import sqlite3
 from datetime import UTC, date, datetime
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, field_validator
 
 from app.auth import current_user, require_role
 from app.db import get_db
@@ -21,6 +22,18 @@ class ExpenseIn(BaseModel):
     amount_cents: int = Field(gt=0)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     spent_on: date
+    category: Literal["travel", "meals", "software", "office", "other"] = "other"
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("reason must not be blank")
+        return v
 
 
 def load_expense(db: sqlite3.Connection, expense_id: int) -> dict:
@@ -56,7 +69,8 @@ def create_expense(
 ):
     cur = db.execute(
         "INSERT INTO expenses (owner_id, merchant, description, amount_cents, currency,"
-        " spent_on, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'draft', ?)",
+        " spent_on, status, created_at, category)"
+        " VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?)",
         (
             user["id"],
             body.merchant,
@@ -65,23 +79,36 @@ def create_expense(
             body.currency,
             body.spent_on.isoformat(),
             datetime.now(UTC).isoformat(timespec="seconds"),
+            body.category,
         ),
     )
     return load_expense(db, cur.lastrowid)
 
 
 @router.get("")
-def list_expenses(user: dict = Depends(current_user), db: sqlite3.Connection = Depends(get_db)):
+def list_expenses(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    user: dict = Depends(current_user),
+    db: sqlite3.Connection = Depends(get_db),
+):
     if user["role"] == "finance":
-        rows = db.execute("SELECT * FROM expenses ORDER BY id")
+        rows = db.execute(
+            "SELECT * FROM expenses ORDER BY spent_on DESC, id LIMIT ? OFFSET ?",
+            (limit, offset),
+        )
     elif user["role"] == "manager":
         rows = db.execute(
             "SELECT e.* FROM expenses e JOIN users u ON u.id = e.owner_id"
-            " WHERE e.owner_id = ? OR u.manager_id = ? ORDER BY e.id",
-            (user["id"], user["id"]),
+            " WHERE e.owner_id = ? OR u.manager_id = ?"
+            " ORDER BY e.spent_on DESC, e.id LIMIT ? OFFSET ?",
+            (user["id"], user["id"], limit, offset),
         )
     else:
-        rows = db.execute("SELECT * FROM expenses WHERE owner_id = ? ORDER BY id", (user["id"],))
+        rows = db.execute(
+            "SELECT * FROM expenses WHERE owner_id = ? ORDER BY spent_on DESC, id LIMIT ? OFFSET ?",
+            (user["id"], limit, offset),
+        )
     return [dict(r) for r in rows]
 
 
@@ -105,17 +132,29 @@ def submit_expense(
     return load_expense(db, expense_id)
 
 
-def decide(db: sqlite3.Connection, user: dict, expense_id: int, new_status: str) -> dict:
+def decide(
+    db: sqlite3.Connection, user: dict, expense_id: int, new_status: str, reason: str | None = None
+) -> dict:
     expense = load_expense(db, expense_id)
     if expense["owner_id"] == user["id"]:
         raise HTTPException(403, "You cannot decide your own expense")
     if user["role"] != "finance" and manager_of(db, expense["owner_id"]) != user["id"]:
         raise HTTPException(403, "Only the owner's manager or finance can decide")
-    if new_status not in NEXT_STATUSES[expense["status"]]:
-        raise HTTPException(409, f"Cannot move an expense from {expense['status']} to {new_status}")
+    status = expense["status"]
+    if status in ("approved", "rejected"):
+        raise HTTPException(409, f"Expense already {status}")
+    if new_status not in NEXT_STATUSES.get(status, set()):
+        raise HTTPException(409, f"Cannot move an expense from {status} to {new_status}")
     db.execute(
-        "UPDATE expenses SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?",
-        (new_status, user["id"], datetime.now(UTC).isoformat(timespec="seconds"), expense_id),
+        "UPDATE expenses SET status = ?, decided_by = ?, decided_at = ?, reject_reason = ?"
+        " WHERE id = ?",
+        (
+            new_status,
+            user["id"],
+            datetime.now(UTC).isoformat(timespec="seconds"),
+            reason,
+            expense_id,
+        ),
     )
     return load_expense(db, expense_id)
 
@@ -132,7 +171,8 @@ def approve_expense(
 @router.post("/{expense_id}/reject")
 def reject_expense(
     expense_id: int,
+    body: RejectIn,
     user: dict = Depends(require_role("manager", "finance")),
     db: sqlite3.Connection = Depends(get_db),
 ):
-    return decide(db, user, expense_id, "rejected")
+    return decide(db, user, expense_id, "rejected", body.reason)

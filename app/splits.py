@@ -40,11 +40,12 @@ def split_expense(
     ).fetchone()[0]
     if found != len(body.user_ids):
         raise HTTPException(422, "Unknown user in user_ids")
-    share = expense["amount_cents"] // len(body.user_ids)
+    base, remainder = divmod(expense["amount_cents"], len(body.user_ids))
+    shares = [base + 1 if i < remainder else base for i in range(len(body.user_ids))]
     db.execute("DELETE FROM splits WHERE expense_id = ?", (expense_id,))
     db.executemany(
         "INSERT INTO splits (expense_id, user_id, share_cents) VALUES (?, ?, ?)",
-        [(expense_id, uid, share) for uid in body.user_ids],
+        [(expense_id, uid, share) for uid, share in zip(body.user_ids, shares, strict=True)],
     )
     return list_splits(db, expense_id)
 
