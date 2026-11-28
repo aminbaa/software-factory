@@ -49,6 +49,7 @@ Send `Authorization: Bearer <token>`. A missing or unknown token gets a 401.
 | `POST /expenses/{id}/reject` | same as approve; body `{"reason": "..."}` required, 1–500 characters (422 otherwise); returned as `reject_reason` |
 | `POST /expenses/{id}/split` | owner; body `{"user_ids": [...]}`, splits the amount evenly |
 | `GET /expenses/{id}/splits` | same as `GET /expenses/{id}` |
+| `GET /exports/expenses.csv?month=YYYY-MM` | finance; approved expenses spent in that month, as CSV |
 
 ## Layout
 
@@ -59,6 +60,7 @@ app/auth.py       bearer token auth and require_role
 app/users.py      user routes
 app/expenses.py   expense routes and status changes
 app/splits.py     expense splitting
+app/exports.py    CSV exports
 tests/            one test file per module
 docs/data.md      data notes
 ```
