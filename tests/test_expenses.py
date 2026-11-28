@@ -45,6 +45,41 @@ def test_finance_lists_all(client):
     assert len(client.get("/expenses", headers=as_user("priya")).json()) == 15
 
 
+def test_list_ordered_by_spent_on_desc_then_id(client):
+    rows = client.get("/expenses", headers=as_user("priya")).json()
+    keys = [(r["spent_on"], -r["id"]) for r in rows]
+    assert keys == sorted(keys, reverse=True)
+
+
+def test_list_limit_and_offset_page_through_results(client):
+    full = client.get("/expenses", headers=as_user("priya")).json()
+    first = client.get("/expenses?limit=4", headers=as_user("priya")).json()
+    second = client.get("/expenses?limit=4&offset=4", headers=as_user("priya")).json()
+    assert first == full[:4]
+    assert second == full[4:8]
+    assert client.get("/expenses?offset=100", headers=as_user("priya")).json() == []
+
+
+def test_list_paging_respects_visibility(client):
+    r = client.get("/expenses?limit=200", headers=as_user("sam"))
+    assert r.status_code == 200
+    assert {e["owner_id"] for e in r.json()} == {4}
+
+
+def test_list_default_limit_is_50_and_cap_is_200(client):
+    for _ in range(60):
+        client.post("/expenses", json=NEW_EXPENSE, headers=as_user("sam"))
+    assert len(client.get("/expenses", headers=as_user("priya")).json()) == 50
+    assert len(client.get("/expenses?limit=200", headers=as_user("priya")).json()) == 75
+
+
+@pytest.mark.parametrize(
+    "query", ["limit=0", "limit=201", "limit=-1", "limit=abc", "offset=-1", "offset=x"]
+)
+def test_list_invalid_paging_is_422(client, query):
+    assert client.get(f"/expenses?{query}", headers=as_user("priya")).status_code == 422
+
+
 def test_owner_submits_draft(client, draft_id):
     r = client.post(f"/expenses/{draft_id}/submit", headers=as_user("sam"))
     assert r.json()["status"] == "submitted"
