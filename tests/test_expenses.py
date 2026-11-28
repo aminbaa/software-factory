@@ -97,3 +97,49 @@ def test_approving_a_draft_is_409(client, draft_id):
     assert (
         client.post(f"/expenses/{draft_id}/approve", headers=as_user("marcus")).status_code == 409
     )
+
+
+def test_category_defaults_to_other(client):
+    r = client.post("/expenses", json=NEW_EXPENSE, headers=as_user("sam"))
+    assert r.json()["category"] == "other"
+
+
+def test_valid_category_is_accepted_and_returned(client):
+    body = {**NEW_EXPENSE, "category": "travel"}
+    r = client.post("/expenses", json=body, headers=as_user("sam"))
+    assert r.status_code == 201
+    assert r.json()["category"] == "travel"
+    got = client.get(f"/expenses/{r.json()['id']}", headers=as_user("sam"))
+    assert got.json()["category"] == "travel"
+    listed = client.get("/expenses", headers=as_user("sam")).json()
+    assert all("category" in e for e in listed)
+    assert any(e["category"] == "travel" for e in listed)
+
+
+def test_invalid_category_is_rejected(client):
+    body = {**NEW_EXPENSE, "category": "snacks"}
+    assert client.post("/expenses", json=body, headers=as_user("sam")).status_code == 422
+
+
+def test_existing_database_is_migrated_with_other(tmp_path):
+    import sqlite3
+
+    from app.db import init_db
+
+    path = str(tmp_path / "old.db")
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "CREATE TABLE expenses (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL,"
+        " merchant TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',"
+        " amount_cents INTEGER NOT NULL, currency TEXT NOT NULL, spent_on TEXT NOT NULL,"
+        " status TEXT NOT NULL, created_at TEXT NOT NULL, decided_by INTEGER, decided_at TEXT);"
+        "INSERT INTO expenses (owner_id, merchant, amount_cents, currency, spent_on, status,"
+        " created_at) VALUES (1, 'Old', 100, 'USD', '2026-01-01', 'draft', 'x');"
+    )
+    conn.commit()
+    conn.close()
+    init_db(path)
+    init_db(path)
+    conn = sqlite3.connect(path)
+    rows = conn.execute("SELECT category FROM expenses WHERE merchant = 'Old'").fetchall()
+    assert rows == [("other",)]

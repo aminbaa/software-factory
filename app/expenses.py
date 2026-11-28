@@ -1,5 +1,6 @@
 import sqlite3
 from datetime import UTC, date, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -21,6 +22,7 @@ class ExpenseIn(BaseModel):
     amount_cents: int = Field(gt=0)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     spent_on: date
+    category: Literal["travel", "meals", "software", "office", "other"] = "other"
 
 
 def load_expense(db: sqlite3.Connection, expense_id: int) -> dict:
@@ -56,7 +58,8 @@ def create_expense(
 ):
     cur = db.execute(
         "INSERT INTO expenses (owner_id, merchant, description, amount_cents, currency,"
-        " spent_on, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'draft', ?)",
+        " spent_on, status, created_at, category)"
+        " VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?)",
         (
             user["id"],
             body.merchant,
@@ -65,6 +68,7 @@ def create_expense(
             body.currency,
             body.spent_on.isoformat(),
             datetime.now(UTC).isoformat(timespec="seconds"),
+            body.category,
         ),
     )
     return load_expense(db, cur.lastrowid)
