@@ -42,7 +42,7 @@ Send `Authorization: Bearer <token>`. A missing or unknown token gets a 401.
 | `GET /users/me` | any user |
 | `GET /users/{id}` | that user, their manager, or finance |
 | `POST /expenses` | any user; creates a draft |
-| `GET /expenses` | employee: own; manager: own and direct reports'; finance: all |
+| `GET /expenses` | employee: own; manager: own and direct reports'; finance: all; query `limit` (default 50, 1–200) and `offset` (default 0, ≥ 0), 422 if out of range; ordered by `spent_on` descending then `id`; `amount_cents` is an integer in cents, in the submitted `currency`, never converted |
 | `GET /expenses/{id}` | owner, owner's manager, or finance |
 | `POST /expenses/{id}/submit` | owner; draft to submitted |
 | `POST /expenses/{id}/approve` | owner's manager or finance, never the owner |
@@ -50,6 +50,9 @@ Send `Authorization: Bearer <token>`. A missing or unknown token gets a 401.
 | `POST /expenses/{id}/split` | owner; body `{"user_ids": [...]}`, splits the amount evenly |
 | `GET /expenses/{id}/splits` | same as `GET /expenses/{id}` |
 | `GET /exports/expenses.csv?month=YYYY-MM` | finance; approved expenses spent in that month, as CSV |
+
+Paging example: fetch the second page of 20 expenses with
+`GET /expenses?limit=20&offset=20`. Keep adding `limit` to `offset` until a page returns fewer than `limit` rows.
 
 ## Layout
 
