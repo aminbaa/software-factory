@@ -92,6 +92,23 @@ def list_expenses(
     user: dict = Depends(current_user),
     db: sqlite3.Connection = Depends(get_db),
 ):
+    """List expenses visible to the caller, newest first.
+
+    **Visibility by role**
+    - employee: own expenses only
+    - manager: own expenses and those of direct reports
+    - finance: all expenses
+
+    **Paging**: `limit` (default 50, 1-200) and `offset` (default 0, >= 0).
+    Out-of-range values get a 422. Page through by increasing `offset` by
+    `limit` until fewer than `limit` rows come back.
+
+    **Order**: `spent_on` descending, then `id` ascending (stable across pages).
+
+    **Response**: a JSON array of expense objects. `amount_cents` is an integer
+    number of minor units (cents) in the submitted `currency` (ISO 4217 code,
+    e.g. `USD`); no currency conversion is applied.
+    """
     if user["role"] == "finance":
         rows = db.execute(
             "SELECT * FROM expenses ORDER BY spent_on DESC, id LIMIT ? OFFSET ?",
